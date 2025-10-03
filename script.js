@@ -1,154 +1,59 @@
-const API_KEY = '3d8f94ec3a1cbb9da8c633c85d62e19b'; // Your OpenWeatherMap API key
-
-// --- CONFIGURATION AND DATA OBJECTS ---
-const APP_CONFIG = {
-    MAX_HISTORY: 5,
-    // Consolidated data structure for conditions, icons, and advice
-    WEATHER_MAP: [
-        { main: "Clear", icon: "sun", advice: "☀ Stay hydrated or take a walk!" },
-        { main: "Rain", icon: "cloud-rain", advice: "🌧 Don't forget your umbrella!" },
-        { main: "Drizzle", icon: "cloud-drizzle", advice: "🌧 Light rain—an umbrella is handy." },
-        { main: "Snow", icon: "cloud-snow", advice: "❄ Layer up and stay warm!" },
-        { main: "Thunderstorm", icon: "zap", advice: "⛈ Best to stay inside and wait it out." },
-        { main: "Clouds", icon: "cloud", advice: "☁ Enjoy the calm clouds." },
-        { main: "Mist", icon: "cloud-fog", advice: "🌁 Drive carefully, visibility may be low." },
-        { main: "Smoke", icon: "cloud-fog", advice: "⚠️ Air quality might be affected." },
-        { main: "Haze", icon: "sun-dim", advice: "⚠️ Air quality might be affected." },
-        { main: "Dust", icon: "cloud-fog", advice: "🌪 Close your windows!" },
-        { main: "Fog", icon: "cloud-fog", advice: "🌁 Drive carefully, visibility may be low." },
-        { main: "Sand", icon: "cloud-fog", advice: "🌪 Close your windows!" },
-        { main: "Ash", icon: "cloud-fog", advice: "⚠️ Air quality alert." },
-        { main: "Squall", icon: "wind", advice: "💨 High winds, secure loose items." },
-        { main: "Tornado", icon: "tornado", advice: "🚨 Take shelter immediately!" },
-    ],
-    // Function to find the corresponding data object
-    getWeatherData: (condition) => APP_CONFIG.WEATHER_MAP.find(w => condition.includes(w.main)) || { main: "Unknown", icon: "cloud", advice: "🌍 Have a great day!" },
-};
-
-// --- DOM ELEMENTS ---
+// DOM elements
+const weatherInfo = document.getElementById("weather-info");
+const forecastInfo = document.getElementById("forecast-info");
+const hourlyInfo = document.getElementById("hourly-info");
+const errorMessage = document.getElementById("error-message");
+const historyContainer = document.getElementById("history-container");
 const searchButton = document.getElementById("search-button");
 const cityInput = document.getElementById("city-input");
-const errorMessage = document.getElementById("error-message");
 const unitToggle = document.getElementById("unit-toggle");
 const themeToggle = document.getElementById("theme-toggle");
 const currentLocationButton = document.getElementById("current-location-button");
 
-const homePage = document.getElementById("location-home");
-const resultsPage = document.getElementById("results-page");
-const historyContainer = document.getElementById("history-container");
-const weatherInfo = document.getElementById("weather-info");
-const forecastInfo = document.getElementById("forecast-info");
-const hourlyInfo = document.getElementById("hourly-info");
-
 let currentUnit = "metric";
-let lastCity = null;
+let lastCity = "";
 
+// Weather advice map
+const WEATHER_MAP = {
+    Clear: { icon: "sun", advice: "☀ Stay hydrated or take a walk!" },
+    Rain: { icon: "cloud-rain", advice: "🌧 Don't forget your umbrella!" },
+    Drizzle: { icon: "cloud-drizzle", advice: "🌧 Light rain—an umbrella is handy." },
+    Snow: { icon: "cloud-snow", advice: "❄ Layer up and stay warm!" },
+    Thunderstorm: { icon: "zap", advice: "⛈ Best to stay inside and wait it out." },
+    Clouds: { icon: "cloud", advice: "☁ Enjoy the calm clouds." },
+    Mist: { icon: "cloud-fog", advice: "🌁 Drive carefully, visibility may be low." },
+};
 
-// --- UTILITY FUNCTIONS ---
-function showPage(pageId) {
-    if (pageId === 'results') {
-        homePage.classList.add('hidden');
-        resultsPage.classList.remove('hidden');
-    } else {
-        resultsPage.classList.add('hidden');
-        homePage.classList.remove('hidden');
-        renderHistory();
-    }
+// -------------------- HISTORY --------------------
+function loadHistory() {
+    const history = JSON.parse(localStorage.getItem("weatherHistory") || "[]");
+    historyContainer.innerHTML = history.length
+        ? history.map(city => `<span class="history-item" onclick="getWeather('${city}')">${city}</span>`).join('')
+        : '<p class="placeholder-text">Search a city to start your history!</p>';
 }
 
-function getUnitSymbol() { return currentUnit === "metric" ? "°C" : "°F"; }
-function getWindUnit() { return currentUnit === "metric" ? "m/s" : "mph"; }
-function mapLucideIcon(condition) { return APP_CONFIG.getWeatherData(condition).icon; }
-function getMoodMessage(condition) {
-    // Uses the condition to return a concise, hour-specific message
-    const data = APP_CONFIG.getWeatherData(condition);
-    if (data.main === "Rain") return "☔ Stay dry!";
-    if (data.main === "Snow") return "❄ Enjoy the snow!";
-    if (data.main === "Clear") return "☀ Bright and sunny!";
-    if (data.main === "Clouds") return "☁ Cloudy skies ahead";
-    if (data.main === "Thunderstorm") return "⛈ Stay safe indoors!";
-    return "🌍 Have a pleasant hour!";
-}
-
-
-// --- HISTORY MANAGEMENT ---
 function saveToHistory(city) {
-    let history = JSON.parse(localStorage.getItem('weatherHistory') || '[]');
-    history = history.filter(item => item.toLowerCase() !== city.toLowerCase());
+    let history = JSON.parse(localStorage.getItem("weatherHistory") || "[]");
+    history = history.filter(c => c.toLowerCase() !== city.toLowerCase());
     history.unshift(city);
-    history = history.slice(0, APP_CONFIG.MAX_HISTORY);
-    localStorage.setItem('weatherHistory', JSON.stringify(history));
+    history = history.slice(0,5);
+    localStorage.setItem("weatherHistory", JSON.stringify(history));
+    loadHistory();
 }
 
-function renderHistory() {
-    let history = JSON.parse(localStorage.getItem('weatherHistory') || '[]');
-    historyContainer.innerHTML = '';
-    if (history.length === 0) {
-        historyContainer.innerHTML = '<p class="placeholder-text">Search a city to start your history!</p>';
-        return;
-    }
-    history.forEach(city => {
-        const item = document.createElement('span');
-        item.classList.add('history-item');
-        item.textContent = city;
-        item.addEventListener('click', () => {
-            cityInput.value = city;
-            getWeather(city);
-        });
-        historyContainer.appendChild(item);
-    });
-}
+// -------------------- WEATHER FETCH --------------------
+async function getWeather(cityInput) {
+    const city = cityInput || cityInput.value || document.getElementById("city-input").value;
+    if (!city) return;
 
-
-// --- GEOLOCATION ---
-currentLocationButton.addEventListener('click', getCurrentLocationWeather);
-
-function getCurrentLocationWeather() {
-    errorMessage.textContent = "Locating you...";
-    if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-            pos => getWeatherByCoords(pos.coords.latitude, pos.coords.longitude),
-            err => {
-                errorMessage.textContent = "⚠️ Geolocation failed. Please type a city name.";
-                showPage('home');
-            }
-        );
-    } else {
-        errorMessage.textContent = "⚠️ Geolocation is not supported by your browser.";
-        showPage('home');
-    }
-}
-
-async function getWeatherByCoords(lat, lon) {
-    weatherInfo.innerHTML = '<div class="loading-state">⏳ Loading weather data...</div>';
-    showPage('results');
-    try {
-        const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=${currentUnit}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error("Could not fetch weather data for current location.");
-        const data = await res.json();
-        cityInput.value = data.name;
-        getWeather(data.name);
-    } catch (err) {
-        errorMessage.textContent = err.message;
-        showPage('home');
-    }
-}
-
-
-// --- MAIN FETCH LOGIC ---
-async function getWeather() {
-    const city = document.getElementById("city-input").value;
     weatherInfo.innerHTML = '<div class="loading-state">⏳ Fetching weather details...</div>';
     forecastInfo.innerHTML = "";
     hourlyInfo.innerHTML = "";
     errorMessage.textContent = "";
-    showPage('results');
 
     try {
         lastCity = city;
 
-        // Call Netlify function instead of direct API
         const [currentRes, forecastRes] = await Promise.all([
             fetch(`/.netlify/functions/weather?city=${encodeURIComponent(city)}&type=current`),
             fetch(`/.netlify/functions/weather?city=${encodeURIComponent(city)}&type=forecast`)
@@ -169,20 +74,15 @@ async function getWeather() {
 
     } catch (err) {
         errorMessage.textContent = err.message;
-        showPage('home');
     }
 }
 
-
-
-// --- DISPLAY FUNCTIONS ---
-
+// -------------------- DISPLAY --------------------
 function displayWeather(data) {
-    const unitSymbol = getUnitSymbol();
-    const windUnit = getWindUnit();
+    const unitSymbol = currentUnit === "metric" ? "°C" : "°F";
+    const windUnit = currentUnit === "metric" ? "m/s" : "mph";
     const condition = data.weather[0].main;
-    // Get all relevant data from the CONFIG object
-    const weatherDetails = APP_CONFIG.getWeatherData(condition);
+    const advice = WEATHER_MAP[condition]?.advice || "🌍 Have a great day!";
 
     weatherInfo.innerHTML = `
         <h3>${data.name}, ${data.sys.country}</h3>
@@ -194,36 +94,32 @@ function displayWeather(data) {
             <p>💨 Wind: ${data.wind.speed} ${windUnit}</p>
             <p>💧 Humidity: ${data.main.humidity}%</p>
         </div>
-        <div class="advice">${weatherDetails.advice}</div>
+        <div class="advice">${advice}</div>
     `;
 }
 
 function displayForecast(list) {
     forecastInfo.innerHTML = "";
-    const unitSymbol = getUnitSymbol();
-    // Filter for 12:00:00 only to get daily forecast
+    const unitSymbol = currentUnit === "metric" ? "°C" : "°F";
     const dailyForecast = list.filter(item => item.dt_txt.includes("12:00:00"));
 
     dailyForecast.forEach(day => {
         const date = new Date(day.dt_txt);
         const options = { weekday: "short", month: "short", day: "numeric" };
-        const card = document.createElement("div");
-        card.classList.add("card", "forecast-card");
-
-        card.innerHTML = `
-            <h4>${date.toLocaleDateString(undefined, options)}</h4>
-            <p><img src="https://openweathermap.org/img/wn/${day.weather[0].icon}.png" alt="${day.weather[0].description}" /></p>
-            <p><strong>${Math.round(day.main.temp)}${unitSymbol}</strong></p>
+        forecastInfo.innerHTML += `
+            <div class="card forecast-card">
+                <h4>${date.toLocaleDateString(undefined, options)}</h4>
+                <p><img src="https://openweathermap.org/img/wn/${day.weather[0].icon}.png" alt="${day.weather[0].description}" /></p>
+                <p><strong>${Math.round(day.main.temp)}${unitSymbol}</strong></p>
+            </div>
         `;
-        forecastInfo.appendChild(card);
     });
 }
 
 function displayHourly(list) {
     hourlyInfo.innerHTML = "";
-    const unitSymbol = getUnitSymbol();
+    const unitSymbol = currentUnit === "metric" ? "°C" : "°F";
     const today = new Date().toDateString();
-    // Get up to 8 hours for today's timeline
     const todayHours = list.filter(item => new Date(item.dt_txt).toDateString() === today).slice(0, 8);
 
     todayHours.forEach(hour => {
@@ -232,29 +128,25 @@ function displayHourly(list) {
         const formattedTime = h % 12 === 0 ? '12' : h % 12;
         const ampm = h >= 12 ? 'PM' : 'AM';
         const condition = hour.weather[0].main;
-        const iconName = mapLucideIcon(condition);
+        const iconName = WEATHER_MAP[condition]?.icon || "cloud";
 
-        const card = document.createElement("div");
-        card.className = "hour-card";
-        card.innerHTML = `
-            <div class="time">${formattedTime}${ampm}</div>
-            <i data-lucide="${iconName}"></i>
-            <div class="temp">${Math.round(hour.main.temp)}${unitSymbol}</div>
-            <div class="mood">${getMoodMessage(condition)}</div>
+        hourlyInfo.innerHTML += `
+            <div class="hour-card">
+                <div class="time">${formattedTime}${ampm}</div>
+                <i data-lucide="${iconName}"></i>
+                <div class="temp">${Math.round(hour.main.temp)}${unitSymbol}</div>
+                <div class="mood">${WEATHER_MAP[condition]?.advice || "🌍 Have a pleasant hour!"}</div>
+            </div>
         `;
-        hourlyInfo.appendChild(card);
     });
 }
 
-
-// --- EVENT LISTENERS & INITIALIZATION ---
+// -------------------- EVENTS --------------------
 searchButton.addEventListener("click", () => {
     const city = cityInput.value.trim();
     city ? getWeather(city) : errorMessage.textContent = "⚠️ Please enter a city name!";
 });
-cityInput.addEventListener("keypress", e => {
-    if (e.key === "Enter") searchButton.click();
-});
+cityInput.addEventListener("keypress", e => { if (e.key === "Enter") searchButton.click(); });
 
 unitToggle.addEventListener("click", () => {
     currentUnit = currentUnit === "metric" ? "imperial" : "metric";
@@ -267,11 +159,26 @@ themeToggle.addEventListener("click", () => {
     themeToggle.textContent = document.body.classList.contains("dark-mode") ? "☀️ Light Mode" : "🌙 Dark Mode";
 });
 
-
-document.addEventListener('DOMContentLoaded', () => {
-    showPage('home');
-    // Set initial state for Dark Mode toggle
-    if (document.body.classList.contains("dark-mode")) {
-        themeToggle.textContent = "☀️ Light Mode";
+currentLocationButton.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+        errorMessage.textContent = "Geolocation is not supported by your browser";
+        return;
     }
+    navigator.geolocation.getCurrentPosition(async pos => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        try {
+            const res = await fetch(`/.netlify/functions/weather?lat=${lat}&lon=${lon}`);
+            const data = await res.json();
+            cityInput.value = data.name;
+            getWeather(data.name);
+        } catch {
+            errorMessage.textContent = "Unable to fetch location weather";
+        }
+    });
+});
+
+// -------------------- INIT --------------------
+document.addEventListener('DOMContentLoaded', () => {
+    loadHistory();
 });
