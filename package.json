@@ -1,0 +1,9 @@
+{
+  "name": "weather-dashboard",
+  "version": "1.0.0",
+  "description": "Weather dashboard with Netlify functions",
+  "main": "netlify/functions/weather.js",
+  "dependencies": {
+    "node-fetch": "^2.6.7"
+  }
+}

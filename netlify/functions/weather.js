@@ -1,3 +1,6 @@
+// netlify/functions/weather.js
+const fetch = require('node-fetch');
+
 exports.handler = async function(event) {
     const API_KEY = process.env.WEATHER_API_KEY;
     const { city, type, lat, lon } = event.queryStringParameters;
